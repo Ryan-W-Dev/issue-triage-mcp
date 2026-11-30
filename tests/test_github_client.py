@@ -45,6 +45,19 @@ def test_get_issue_parses_the_response_and_sends_auth():
     assert seen[0].headers["Authorization"] == "Bearer test-token"
 
 
+def test_pull_request_is_marked():
+    data = {**ISSUE_JSON, "pull_request": {"url": "https://api.github.com/pulls/12"}}
+    client, _ = make_client(lambda request: httpx.Response(200, json=data))
+
+    assert client.get_issue(12).is_pull_request is True
+
+
+def test_plain_issue_is_not_marked_as_a_pull_request():
+    client, _ = make_client(lambda request: httpx.Response(200, json=ISSUE_JSON))
+
+    assert client.get_issue(12).is_pull_request is False
+
+
 def test_get_issue_copes_with_null_body_and_deleted_author():
     data = {**ISSUE_JSON, "body": None, "user": None}
     client, _ = make_client(lambda request: httpx.Response(200, json=data))

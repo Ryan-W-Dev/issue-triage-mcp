@@ -19,7 +19,7 @@ from mcp.types import ToolAnnotations
 from pydantic import Field
 
 from issue_triage_mcp.config import ConfigError, Settings
-from issue_triage_mcp.github import GitHubClient, GitHubError
+from issue_triage_mcp.github import GitHubClient, GitHubError, Issue
 
 INSTRUCTIONS = (
     "Tools for triaging GitHub issues in one repository. Typical order: server_status, "
@@ -53,14 +53,18 @@ def build_server(github, settings: Settings) -> MCPServer:
             return list(label_cache)
         return [label for label in label_cache if label in settings.allowed_labels]
 
-    def check_writable(issue_number: int) -> None:
+    def writable_issue(issue_number: int) -> Issue:
         if settings.issue is not None and issue_number != settings.issue:
             raise ToolError(
                 f"this server only allows writes to issue #{settings.issue}, not #{issue_number}"
             )
         # Fetch the issue so a dry run fails the same way a real write would.
-        if github.get_issue(issue_number).state != "open":
+        issue = github.get_issue(issue_number)
+        if issue.is_pull_request:
+            raise ToolError(f"#{issue_number} is a pull request, this server only triages issues")
+        if issue.state != "open":
             raise ToolError(f"issue #{issue_number} is closed, so it cannot be changed")
+        return issue
 
     def outcome(issue_number: int, done: str, dry: str, **extra) -> dict:
         return {
@@ -79,7 +83,7 @@ def build_server(github, settings: Settings) -> MCPServer:
             "repo": settings.repo,
             "dry_run": not settings.write,
             "writes_limited_to_issue": settings.issue,
-            "max_labels_per_call": settings.max_labels,
+            "max_labels_per_issue": settings.max_labels,
             "max_comment_chars": settings.max_comment_chars,
         }
 
@@ -132,18 +136,25 @@ def build_server(github, settings: Settings) -> MCPServer:
         labels: Annotated[list[str], Field(min_length=1, description="Labels from list_labels.")],
     ) -> dict:
         """Add labels to an open issue. Every label must come from list_labels. Labels
-        are only added, never removed. In dry-run mode nothing changes on GitHub and
-        the result says so."""
-        if len(labels) > settings.max_labels:
-            raise ToolError(f"at most {settings.max_labels} labels per call")
+        are only added, never removed, and an issue can hold only a few labels in
+        total (see server_status). In dry-run mode nothing changes on GitHub and the
+        result says so."""
         try:
             with lock:
-                check_writable(issue_number)
+                issue = writable_issue(issue_number)
                 allowed = allowed_labels()
                 unknown = [label for label in labels if label not in allowed]
                 if unknown:
                     raise ToolError(
                         f"these labels are not allowed: {unknown}. Allowed labels: {allowed}"
+                    )
+                # The limit counts what the issue would hold afterwards, so it cannot
+                # be passed by spreading labels over several calls.
+                total = len(set(issue.labels) | set(labels))
+                if total > settings.max_labels:
+                    raise ToolError(
+                        f"issue #{issue_number} would have {total} labels, the limit is "
+                        f"{settings.max_labels}. It already has: {issue.labels}"
                     )
                 if settings.write:
                     github.add_labels(issue_number, labels)
@@ -172,7 +183,7 @@ def build_server(github, settings: Settings) -> MCPServer:
             with lock:
                 if issue_number in commented:
                     raise ToolError(f"this server already commented on issue #{issue_number}")
-                check_writable(issue_number)
+                writable_issue(issue_number)
                 if settings.write:
                     github.add_comment(issue_number, body)
                 # Marked only after the post succeeds, so a GitHub error can be retried.

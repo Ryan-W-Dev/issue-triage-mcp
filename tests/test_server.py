@@ -142,8 +142,35 @@ async def test_label_outside_the_allowlist_is_rejected(call, github):
 
 async def test_too_many_labels_are_rejected(call, github):
     args = {"issue_number": 7, "labels": LABELS[:5]}
-    assert "at most 4" in error(await call("apply_labels", args, write=True))
+    assert "limit is 4" in error(await call("apply_labels", args, write=True))
     assert github.issues[7].labels == []
+
+
+async def test_label_limit_counts_labels_already_on_the_issue(call, github):
+    await call("apply_labels", {"issue_number": 7, "labels": LABELS[:3]}, write=True)
+
+    result = await call("apply_labels", {"issue_number": 7, "labels": LABELS[3:5]}, write=True)
+
+    assert "would have 5 labels" in error(result)
+    assert github.issues[7].labels == LABELS[:3]
+
+
+async def test_reapplying_an_existing_label_does_not_count_twice(call, github):
+    github.issues[7].labels = LABELS[:4]
+    result = data(await call("apply_labels", {"issue_number": 7, "labels": ["bug"]}, write=True))
+    assert result["message"] == "labels applied"
+
+
+async def test_pull_requests_cannot_be_written_to(call, github):
+    github.issues[7].is_pull_request = True
+
+    labels = await call("apply_labels", {"issue_number": 7, "labels": ["bug"]}, write=True)
+    comment = await call("post_comment", {"issue_number": 7, "body": "hello"}, write=True)
+
+    assert "pull request" in error(labels)
+    assert "pull request" in error(comment)
+    assert github.issues[7].labels == []
+    assert github.comments == {}
 
 
 async def test_empty_label_list_is_rejected_by_the_schema(call):

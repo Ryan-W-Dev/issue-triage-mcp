@@ -3,8 +3,8 @@
 GitHubClient talks to the real REST API. FakeGitHub keeps everything in memory and
 is what the tests run against, so they need no network access or throwaway repository.
 
-Adapted from my issue-triage-agent project. The one change is that the token is
-optional, so a public repo can be read without one.
+Adapted from my issue-triage-agent project. Two changes: the token is optional, so a
+public repo can be read without one, and pull requests are marked as such.
 """
 
 import re
@@ -29,6 +29,8 @@ class Issue:
     author: str = "unknown"
     state: str = "open"
     labels: list[str] = field(default_factory=list)
+    # GitHub's issues API also returns pull requests. They carry a "pull_request" key.
+    is_pull_request: bool = False
 
     def to_dict(self) -> dict:
         return {
@@ -38,6 +40,7 @@ class Issue:
             "author": self.author,
             "state": self.state,
             "labels": self.labels,
+            "is_pull_request": self.is_pull_request,
         }
 
 
@@ -49,6 +52,7 @@ def _issue_from_api(data: dict) -> Issue:
         author=(data.get("user") or {}).get("login", "unknown"),
         state=data.get("state", "open"),
         labels=[label["name"] for label in data.get("labels", [])],
+        is_pull_request="pull_request" in data,
     )
 
 
