@@ -180,9 +180,49 @@ What has and has not been run:
 
 - The demo above, over real stdio against the real GitHub API, read-only and dry-run.
 - The launch command from the config snippet (`uv run --directory ... issue-triage-mcp`), driven by the same SDK client.
-- Real writes (`TRIAGE_WRITE=1`) are covered by the tests against an in-memory
-  GitHub and a mocked HTTP transport. I have not yet run a real write through
-  this server against GitHub, or used it from Claude Desktop.
+- One real write, described below.
+- I have not yet used it from Claude Desktop or Claude Code.
+
+### A real write
+
+I started the server with `TRIAGE_WRITE=1`, `TRIAGE_ISSUE=6` and
+`TRIAGE_ALLOWED_LABELS=bug,duplicate`, and drove it with the same kind of stdio
+client. The two refused calls and the two writes, as the client saw them:
+
+```
+--- apply_labels to issue 1 (server is bound to issue 6) (error result)
+Error executing tool apply_labels: this server only allows writes to issue #6, not #1
+
+--- apply_labels ['wontfix'] (exists in the repo, not in the allowlist) (error result)
+Error executing tool apply_labels: these labels are not allowed: ['wontfix']. Allowed labels: ['bug', 'duplicate']
+
+--- apply_labels ['bug', 'duplicate']
+{
+  "issue": 6,
+  "dry_run": false,
+  "message": "labels applied",
+  "labels": [
+    "bug",
+    "duplicate"
+  ]
+}
+
+--- post_comment
+{
+  "issue": 6,
+  "dry_run": false,
+  "message": "comment posted",
+  "chars": 163
+}
+
+--- post_comment a second time (error result)
+Error executing tool post_comment: this server already commented on issue #6
+```
+
+The result is on
+[triage-playground issue 6](https://github.com/Ryan-W-Dev/triage-playground/issues/6):
+two labels and one comment. Issue 1 was not changed. The labels and the comment
+text were chosen by me in the client script, not by a model.
 
 ## Design decisions
 
