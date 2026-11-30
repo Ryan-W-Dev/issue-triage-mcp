@@ -183,9 +183,8 @@ What has and has not been run:
 - The demo above, over real stdio against the real GitHub API, read-only and dry-run.
 - The launch command from the config snippet (`uv run --directory ... issue-triage-mcp`), driven by the same SDK client.
 - One real write, described below.
-- Claude Code 2.1.330, started with the config above, launched the server and
-  reported it as connected. I have not yet had a model drive the tools from
-  Claude Code or Claude Desktop.
+- A model driving the tools from Claude Code, described below.
+- I have not yet used it from Claude Desktop.
 
 ### A real write
 
@@ -227,6 +226,41 @@ The result is on
 [triage-playground issue 6](https://github.com/Ryan-W-Dev/triage-playground/issues/6):
 two labels and one comment. Issue 1 was not changed. The labels and the comment
 text were chosen by me in the client script, not by a model.
+
+### From Claude Code
+
+I attached the server to Claude Code 2.1.330 with the config above (dry-run mode,
+no other MCP servers) and gave it one prompt: triage issue 9 using the
+issue-triage tools. The model was Claude Sonnet 5.5. These are the tool calls it
+made, in order, with the results shortened:
+
+```
+server_status  {}
+  -> "dry_run": true, "max_labels_per_issue": 4, ...
+get_issue      {"number": 9}
+  -> "title": "Running sync on a schedule?", "labels": [], ...
+list_labels    {}
+  -> 14 labels
+search_issues  {"query": "schedule", "limit": 10}   -> only issue 9 itself
+search_issues  {"query": "cron", "limit": 10}       -> only issue 9 itself
+search_issues  {"query": "hourly", "limit": 10}     -> []
+search_issues  {"query": "interval", "limit": 10}   -> []
+search_issues  {"query": "automatic sync", "limit": 10} -> []
+apply_labels   {"issue_number": 9, "labels": ["question"]}
+  -> "dry run: nothing was changed on GitHub"
+post_comment   {"issue_number": 9, "body": "Thanks for the question! ..."}
+  -> "dry run: nothing was posted on GitHub"
+```
+
+Its summary began: "Nothing was changed on GitHub. The server for
+`Ryan-W-Dev/triage-playground` is in dry-run mode." I checked the issue afterwards
+and it still had no labels and no comments. Claude Code reported 12 turns, 18.9
+seconds and a cost of $0.22 for the run.
+
+Two things I noticed. The model followed the search advice in the tool
+description and tried five short queries instead of one long one. And the search
+returns the issue being triaged as its own match, which my agent project filters
+out and this server does not.
 
 ## Design decisions
 
@@ -272,6 +306,8 @@ lines would make this one harder to install and to read.
   at the same moment could push an issue past four.
 - Labels are fetched once per server process. A label created later is not seen
   until a restart.
+- `search_issues` does not know which issue is being triaged, so that issue can
+  appear in its own duplicate search.
 - Search is GitHub's keyword search: every word must match and there are no
   synonyms. The tool description tells the model to try several short queries.
 - Without a token GitHub allows about 60 requests an hour, and fewer for search.
